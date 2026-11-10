@@ -1,0 +1,42 @@
+# galactic-brewing-e2e
+
+End-to-end tests for the [Galactic Brewing](https://galacticbrewing.com) storefront, written in **TypeScript** with **Playwright**.
+
+## Ground rules
+
+This suite runs against a live store owned by a real business, so it is deliberately polite:
+
+- **Read-only.** Tests never complete a purchase or submit a form. Flows stop before checkout, or outgoing requests are intercepted with `page.route()`.
+- **Light traffic.** CI runs nightly and on demand, not on every push. Tests run with one worker.
+- **Resilient locators.** Role and label based locators (`getByRole`, `getByLabel`) over CSS selectors, so small redesigns don't break the suite.
+
+## Getting started
+
+```bash
+npm install
+npx playwright install chromium
+npm test
+```
+
+| Script | What it does |
+| --- | --- |
+| `npm test` | Run the suite headless |
+| `npm run test:headed` | Run with a visible browser |
+| `npm run test:ui` | Open Playwright UI mode |
+| `npm run test:report` | Open the last HTML report |
+| `npm run typecheck` | Type-check the project |
+
+Set `BASE_URL` to point the suite somewhere else.
+
+## Layout
+
+```
+config/       central configuration (base URL, timeouts)
+pages/        page objects
+tests/        specs
+.github/      nightly + manual CI workflow, Dependabot
+```
+
+## Coverage
+
+- [x] Home page loads

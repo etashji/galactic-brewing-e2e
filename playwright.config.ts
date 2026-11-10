@@ -1,0 +1,30 @@
+import { defineConfig, devices } from '@playwright/test';
+import { config } from './config';
+
+/**
+ * Tests run against a live store, so keep the load light:
+ * one worker locally and in CI, and retries only in CI.
+ * @see https://playwright.dev/docs/test-configuration
+ */
+export default defineConfig({
+  testDir: './tests',
+  fullyParallel: false,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 2 : 0,
+  workers: 1,
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list'], ['html']],
+  expect: { timeout: config.expectTimeout },
+  use: {
+    baseURL: config.baseURL,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+    video: 'retain-on-failure',
+    actionTimeout: 15_000,
+  },
+  projects: [
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'] },
+    },
+  ],
+});
