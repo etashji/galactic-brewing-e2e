@@ -25,6 +25,23 @@ export class Catalog {
   }
 
   /**
+   * A search term taken from the live catalog: the longest word (4+ letters)
+   * in the title of the first card on the collection page that is not marked
+   * sold out. Deterministic for a given catalog.
+   */
+  async searchTerm(collection: string): Promise<string> {
+    await this.page.goto(`/collections/${collection}`);
+    const card = this.page
+      .locator('#product-grid > li')
+      .filter({ hasNotText: 'Sold out' })
+      .first();
+    const title = await card.locator('a[id^="CardLink-"]').innerText();
+    const words = title.match(/[A-Za-z]{4,}/g) ?? [];
+    if (words.length === 0) throw new Error(`No usable search word in card title "${title}"`);
+    return words.reduce((a, b) => (b.length > a.length ? b : a));
+  }
+
+  /**
    * The first product card in the collection whose product page has an enabled
    * Add to cart button. Leaves the page on that product. Deterministic, so a
    * failure replays the same way.

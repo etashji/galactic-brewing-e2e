@@ -1,11 +1,5 @@
-import { test, expect } from '../fixtures/test';
+import { test, expect, atPath } from '../fixtures/test';
 import { CONTENT_PATHS, ContentPage } from '../pages/content-page';
-
-/**
- * Matches the URL path only. The store sometimes appends tracking parameters
- * (e.g. `?_su_rec=…` from its A/B testing app, seen on WebKit).
- */
-const atPath = (path: string) => (url: URL) => url.pathname.replace(/(.)\/$/, '$1') === path;
 
 test.describe('Navigation', () => {
   // Single page loads and assertions (test plan 6).

@@ -2,6 +2,7 @@ import { test as base, expect } from '@playwright/test';
 import { config } from '../config';
 import { Header } from '../pages/components/header';
 import { HomePage } from '../pages/home-page';
+import { SearchPage } from '../pages/search-page';
 import { Catalog } from './catalog';
 import { StorefrontGuard } from './storefront-guard';
 
@@ -10,6 +11,7 @@ interface Fixtures {
   catalog: Catalog;
   header: Header;
   homePage: HomePage;
+  searchPage: SearchPage;
 }
 
 /**
@@ -29,6 +31,14 @@ export const test = base.extend<Fixtures>({
   catalog: async ({ page }, use) => use(new Catalog(page)),
   header: async ({ page }, use) => use(new Header(page)),
   homePage: async ({ page }, use) => use(new HomePage(page)),
+  searchPage: async ({ page, header }, use) => use(new SearchPage(page, header)),
 });
 
 export { expect };
+
+/**
+ * For `expect(page).toHaveURL(...)`: matches the URL path only, ignoring a
+ * trailing slash. The store appends tracking parameters (`?_su_rec=…` from its
+ * A/B testing app; `_pos`, `_psq` on search suggestions).
+ */
+export const atPath = (path: string) => (url: URL) => url.pathname.replace(/(.)\/$/, '$1') === path;
