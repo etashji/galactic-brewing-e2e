@@ -100,6 +100,10 @@ export class StorefrontGuard {
   private isAnalytics(url: URL): boolean {
     if (ANALYTICS_HOSTS.some((h) => h.test(url.host))) return true;
     if (url.host === 'www.google.com' && url.pathname.startsWith('/g/collect')) return true;
+    // Express-checkout button telemetry (Google Pay, PayPal). The buttons' functional
+    // calls stay allowed so the page renders normally; tests never click them.
+    if (url.host === 'play.google.com' && url.pathname.startsWith('/log')) return true;
+    if (url.host === 'www.paypal.com' && url.pathname.startsWith('/xoplatform/logger')) return true;
     if (url.host === this.storeHost) {
       return url.pathname.startsWith('/.well-known/shopify/monorail') || url.pathname === '/api/collect';
     }
