@@ -1,6 +1,8 @@
 import { test, expect, type Fixtures } from '../fixtures/test';
 import { formatCents, parseCents } from '../pages/money';
 
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 /** Single-variant products. */
 const SIMPLE_COLLECTION = 'coffee-mugs-tumblers';
 /** Products with Size and Color, for variant details on the cart line. */
@@ -59,7 +61,7 @@ test.describe('Cart', () => {
     expect((await cartPage.lines()).sort()).toEqual([hoodie.title, mug.title].sort());
     const hoodieRow = cartPage.lineByName(hoodie.title);
     for (const [group, value] of Object.entries(hoodie.options)) {
-      await expect(hoodieRow, `${group} on the cart line`).toContainText(new RegExp(`${group}:\\s*${value}`));
+      await expect(hoodieRow, `${group} on the cart line`).toContainText(new RegExp(`${group}:\\s*${escapeRegExp(value)}`));
     }
     expect(formatCents(await cartPage.lineTotalCents(hoodie.title))).toBe(formatCents(hoodie.unitCents));
     expect(formatCents(await cartPage.lineTotalCents(mug.title))).toBe(formatCents(mug.unitCents));

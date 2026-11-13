@@ -2,7 +2,10 @@ import { type BrowserContext, type Request, type Route } from '@playwright/test'
 
 /**
  * Keeps the suite polite to the live store (test plan 7.1, 7.3, 9):
- * - aborts analytics so test traffic never shows up in the store's reports;
+ * - aborts analytics and payment-button telemetry so test traffic never shows
+ *   up in anyone's reports;
+ * - aborts every third-party host not on an allowlist, so a tracking pixel the
+ *   store adds later cannot receive test traffic, and records it;
  * - aborts form submissions and checkout, records them, and fails the test
  *   unless the test said it expected them;
  * - fails the test with a clear message when the store rate-limits us.
@@ -24,11 +27,30 @@ const ANALYTICS_HOSTS = [
   /^monorail-edge\.shopifysvc\.com$/,
   /^otlp-http-production\.shopifysvc\.com$/,
   /^error-analytics-sessions-production\.shopifysvc\.com$/,
+  // Google's Content-Security-Policy violation reports, sent by the payment
+  // buttons when the guard aborts the checkout navigation.
+  /^csp\.withgoogle\.com$/,
+];
+
+/**
+ * Third-party hosts the storefront needs to render and work, observed
+ * 2026-11-13. Anything else is aborted and listed in `unknownHosts`.
+ */
+const ALLOWED_THIRD_PARTY_HOSTS = [
+  /^cdn\.shopify\.com$/,
+  /(^|\.)shopifycdn\.com$/,
+  /^shop\.app$/,
+  /^pay\.google\.com$/,
+  /^www\.gstatic\.com$/,
+  /^www\.paypal\.com$/,
+  /^www\.paypalobjects\.com$/,
 ];
 
 export class StorefrontGuard {
   readonly attempts: BlockedAttempt[] = [];
   readonly rateLimited: string[] = [];
+  /** Third-party hosts that were neither analytics nor allowlisted; their requests were aborted. */
+  readonly unknownHosts = new Set<string>();
   analyticsBlocked = 0;
 
   private readonly storeHost: string;
@@ -66,7 +88,7 @@ export class StorefrontGuard {
   verify(): void {
     if (this.rateLimited.length > 0) {
       throw new Error(
-        `Rate limited by the store (429 / local_rate_limited); this is throttling, not a site defect:\n  ${this.rateLimited.join('\n  ')}`,
+        `Rate limited (429 / local_rate_limited); this is throttling, not a site defect. Responses:\n  ${this.rateLimited.join('\n  ')}`,
       );
     }
     const unexpected = this.attempts.filter((a) => !this.expected.has(a.kind));
@@ -85,6 +107,11 @@ export class StorefrontGuard {
 
     if (this.isAnalytics(url)) {
       this.analyticsBlocked++;
+      return route.abort('blockedbyclient');
+    }
+
+    if (url.host !== this.storeHost && !ALLOWED_THIRD_PARTY_HOSTS.some((h) => h.test(url.host))) {
+      this.unknownHosts.add(url.host);
       return route.abort('blockedbyclient');
     }
 

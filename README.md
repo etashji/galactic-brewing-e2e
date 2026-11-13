@@ -6,8 +6,9 @@ End-to-end tests for the [Galactic Brewing](https://galacticbrewing.com) storefr
 
 This suite runs against a live store owned by a real business, so it is deliberately polite:
 
-- **Read-only.** Tests never complete a purchase or submit a form. Flows stop before checkout, or outgoing requests are intercepted with `page.route()`.
-- **Light traffic.** CI runs on a schedule and on demand, not on every push: desktop at 06:00 UTC, mobile at 09:00 UTC. Tests run with one worker.
+- **Read-only.** Tests never complete a purchase or submit a form. The storefront guard (`fixtures/storefront-guard.ts`, installed on every test's browser context) aborts contact and newsletter posts and the checkout request, and fails the test unless it expected them.
+- **Light traffic.** CI runs on a schedule and on demand, not on every push: desktop at 06:00 UTC, mobile at 09:00 UTC. Tests run with one worker, and `npm test` runs the desktop job only.
+- **No tracking.** The guard aborts analytics (Google Analytics, Shopify telemetry) and payment-button telemetry, and aborts any third-party host not on its allowlist, so test traffic never reaches the store's reports or anyone else's. The home test fails if a new, unlisted third-party host appears.
 - **Resilient locators.** Role and label based locators (`getByRole`, `getByLabel`) over CSS selectors, so small redesigns don't break the suite.
 
 ## Getting started
@@ -20,8 +21,10 @@ npm test
 
 | Script | What it does |
 | --- | --- |
-| `npm test` | Run the suite headless |
-| `npm run test:headed` | Run with a visible browser |
+| `npm test` | Run the desktop job (`desktop-chrome`) headless |
+| `npm run test:mobile` | Run the mobile job (`mobile-chrome` and `mobile-safari`) |
+| `npm run test:all` | Run every project in one go (more traffic; avoid repeating) |
+| `npm run test:headed` | Run the desktop job with a visible browser |
 | `npm run test:ui` | Open Playwright UI mode |
 | `npm run test:report` | Open the last HTML report |
 | `npm run typecheck` | Type-check the project |
@@ -32,10 +35,10 @@ Set `BASE_URL` to point the suite somewhere else.
 
 ```
 config/       central configuration (base URL, timeouts)
-fixtures/     extended test: storefront guard, catalog helper, page objects
+fixtures/     extended test: storefront guard, catalog helper, axe helper, page objects
 pages/        page objects (pages/components/ for shared parts like the header)
 tests/        specs; import `test` and `expect` from fixtures/test, not @playwright/test
-.github/      nightly + manual CI workflow, Dependabot
+.github/      scheduled + manual CI (e2e-tests.yml calls playwright-run.yml per job), Dependabot
 ```
 
 ## Projects

@@ -4,10 +4,12 @@
   "private": true,
   "description": "Playwright + TypeScript end-to-end tests for the Galactic Brewing storefront",
   "scripts": {
-    "test": "playwright test",
-    "test:headed": "playwright test --headed",
+    "test": "playwright test --project=desktop-chrome",
+    "test:mobile": "playwright test --project=mobile-chrome --project=mobile-safari",
+    "test:all": "playwright test",
+    "test:headed": "playwright test --project=desktop-chrome --headed",
     "test:ui": "playwright test --ui",
-    "test:debug": "playwright test --debug",
+    "test:debug": "playwright test --project=desktop-chrome --debug",
     "test:report": "playwright show-report",
     "typecheck": "tsc --noEmit"
   },

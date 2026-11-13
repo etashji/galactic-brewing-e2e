@@ -1,6 +1,6 @@
 # Test Plan — Galactic Brewing E2E
 
-**Status:** v3, implemented 2026-11-13. Every test in section 4 exists and passes against the live store: desktop-chrome 32, mobile-chrome 28, mobile-safari 5. Decisions confirmed 2026-11-10.
+**Status:** v3, implemented 2026-11-13. Every test in section 4 exists (desktop-chrome 32, mobile-chrome 28, mobile-safari 5) and passes against the live store when run locally; see the PR for the exact runs. CI on GitHub Actions has not run yet. Decisions confirmed 2026-11-10.
 **Target:** https://galacticbrewing.com (a demo storefront on live Shopify, theme "Ride" 15.4.0, a Dawn-family theme)
 **Stack:** Playwright + TypeScript; Chromium (desktop and mobile), WebKit (Safari-specific tests)
 
@@ -45,25 +45,31 @@ Discovered 2026-11-10 with read-only browsing. The full element catalog is in [`
 One spec file per product area, one page object per page.
 
 ```
-config/index.ts                 base URL, timeouts (exists)
-playwright.config.ts            projects: desktop-chrome, mobile-chrome, mobile-safari (exists; add projects)
+config/index.ts                 base URL, timeouts
+playwright.config.ts            projects: desktop-chrome, mobile-chrome, mobile-safari
 fixtures/
-  test.ts                       extended `test`: page objects, storefront guard, catalog helper
-  catalog.ts                    reads product cards from collection pages; finds in-stock products and missing variant combinations
+  test.ts                       extended `test`: page objects, storefront guard, catalog helper; atPath() URL helper
+  storefront-guard.ts           the guard (7.1, 7.3)
+  catalog.ts                    reads product cards from collection pages; finds in-stock products, search terms and missing variant combinations
+  accessibility.ts              axe scan with the 4.6 exceptions
 pages/
   components/header.ts          search button, nav links, cart link, mobile menu
-  home-page.ts                  (exists)
+  home-page.ts
+  money.ts                      price parsing in cents
   content-page.ts               Coffee, Merch, About, Contact pages
   search-page.ts                results page + predictive search
   product-page.ts               variant pickers, quantity, add to cart, price status
   cart-page.ts                  line items, quantity, remove, estimated total, check out
 tests/
-  home.spec.ts                  (exists)
+  home.spec.ts                  also the guard health check (analytics recognised, no unknown hosts)
   navigation.spec.ts
   search.spec.ts
   product.spec.ts
   cart.spec.ts
   accessibility.spec.ts
+.github/workflows/
+  e2e-tests.yml                 schedules and manual choice; calls playwright-run.yml once per job (section 10)
+  playwright-run.yml            one Playwright run: install, typecheck, test, upload reports
 ```
 
 ---
@@ -162,7 +168,7 @@ So this suite uses **independent tests with Playwright's default per-test fixtur
 Cart tests that need items already in the cart add them through the product page UI in the test itself, so every test exercises the real flow and can run alone. (Setting up through `/cart/add.js` would be faster, but that endpoint family is rate-limited for automated clients; see 7.2.)
 
 **Relationship to the seed's conventions.** The seed's planning skill itself reserves independent `beforeEach`-style tests for "tests that are truly independent and have lightweight setup (e.g., … home page verification)", which describes every test here. Of the seed's other conventions:
-- **Kept:** page objects per page, the test naming pattern, explicit `test.setTimeout()` on every test (section 6), no hard-coded sleeps, failure diagnostics that separate network failures from locator failures.
+- **Kept:** page objects per page, the test naming pattern, an explicit timeout on every test (section 6), no hard-coded sleeps, failure diagnostics that separate network failures from locator failures.
 - **Dropped, nothing to apply to:** login and client selection, error-modal `Promise.race`, entity prefixes and cleanup steps.
 - **Changed:** locator preference is roles first, IDs as fallback (section 8).
 - **Overridden on evidence:** worker-per-file. The store rate-limits automated traffic and the ground rules call for light load, so `workers` stays at 1.
@@ -171,9 +177,9 @@ Cart tests that need items already in the cart add them through the product page
 
 ## 6. Timeouts and waiting
 
-Following the seed convention, every test calls `test.setTimeout()` with a value for what it does:
+Following the seed convention, every test has an explicit timeout for what it does, set once per describe block with `test.describe.configure({ timeout })` (the home test calls `test.setTimeout()` directly):
 
-| Operation | `test.setTimeout` |
+| Operation | Timeout |
 |---|---|
 | Single page load and assertions (navigation, 404, content pages) | 15 s |
 | Search, product page interactions | 30 s |
@@ -193,17 +199,19 @@ No `page.waitForTimeout`. Wait on visible state: the cart dialog, the header car
 
 ### 7.1 Storefront guard (auto fixture, every test)
 - Aborts requests to analytics endpoints (Google Analytics, Shopify monorail and OTLP telemetry) on every run, so test traffic never appears in the store's reports.
-- Aborts `POST` to `/contact` (contact and newsletter forms), the checkout `POST /cart` (body contains `checkout=`), and any request to `/checkout` or `/checkouts/`, records the attempt, and fails the test unless the test explicitly expected it.
+- Aborts `POST` to `/contact` (contact and newsletter forms), the checkout `POST /cart` (body contains `checkout=`), and checkout page loads or non-GET requests to `/checkout` or `/checkouts/` on the store host, records the attempt, and fails the test unless the test explicitly expected it (`guard.expect(kind)`).
+- Aborts every third-party host that is neither analytics nor on the allowlist (`cdn.shopify.com`, `*.shopifycdn.com`, `shop.app`, `pay.google.com`, `www.gstatic.com`, `www.paypal.com`, `www.paypalobjects.com`), so a tracking pixel added to the store later cannot receive test traffic. Such hosts are listed as a test annotation, and the home test fails when any appear, so the allowlist is reviewed once rather than every test going red.
+- Service workers are blocked in `playwright.config.ts`: their requests bypass `context.route()` and would bypass the guard.
 - Blocking analytics was verified safe: pages, variant switching, and add to cart work with all 72 analytics calls aborted. The analytics scripts then log two uncaught "Failed to fetch" page errors, so tests must not treat every page error as a failure.
-- Blocked hosts (observed 2026-11-13): `*.google-analytics.com`, `analytics.google.com`, `googletagmanager.com`, `www.google.com/g/collect`, `monorail-edge.shopifysvc.com`, `otlp-http-production.shopifysvc.com`, `error-analytics-sessions-production.shopifysvc.com`, and on the store host `/.well-known/shopify/monorail` and `/api/collect`. Also the express-checkout buttons' own telemetry: `play.google.com/log` (Google Pay) and `www.paypal.com/xoplatform/logger` (PayPal); their functional calls stay allowed. Implemented in `fixtures/storefront-guard.ts`.
-- Third-party audit 2026-11-13 (home → collection → product → add to cart → cart): every remaining outbound request goes to Shopify, shop.app, Google Pay or PayPal assets. No agency or other third-party tracking host is contacted, and the store's pixels (GA4 app pixel, Shopify app pixel, an empty custom pixel) only send through the blocked endpoints above.
+- Blocked hosts (observed 2026-11-13): `*.google-analytics.com`, `analytics.google.com`, `googletagmanager.com`, `www.google.com/g/collect`, `monorail-edge.shopifysvc.com`, `otlp-http-production.shopifysvc.com`, `error-analytics-sessions-production.shopifysvc.com`, `csp.withgoogle.com` (security-policy violation reports, seen when checkout is aborted), and on the store host `/.well-known/shopify/monorail` and `/api/collect`. Also the express-checkout buttons' own telemetry: `play.google.com/log` (Google Pay) and `www.paypal.com/xoplatform/logger` (PayPal); their functional calls stay allowed. Implemented in `fixtures/storefront-guard.ts`.
+- Third-party audit 2026-11-13 (home → collection → product → add to cart → cart): every remaining outbound request goes to Shopify, shop.app, Google Pay or PayPal assets. No agency or other third-party tracking host is contacted, and the store's pixels (GA4 app pixel, Shopify app pixel, an empty custom pixel) only send through the blocked endpoints above. Confirmed out of band the same day by running tests through a logging proxy on Chromium and WebKit: the browsers opened connections only to the store host and the allowlisted hosts, including from workers and iframes. The store-host analytics paths share a connection with page loads, so for those the in-band count is the evidence.
 - The checkout rule covers only checkout page loads and non-GET requests on the store host: every page fetches the static script `/checkouts/internal/preloads.js`, which is harmless and must not trip the guard.
 
 ### 7.2 Catalog: products come from the pages, not the JSON API
 No test or fixture calls `/products.json`, `/products/*.js`, or `/cart/*.js`; those endpoints are rate-limited for automated clients (section 2). Product data is read from pages the tests load anyway:
 
-- **An in-stock product** is the first product card on a collection page (e.g., `/collections/hoodies` for a product with Size and Color pickers, `/collections/coffee-mugs-tumblers` for a single-variant product), confirmed by an enabled Add to cart button on its product page. The choice is deterministic, so a failure replays the same way.
-- **A missing combination** is found on the product page itself: after a size is selected, any color radio with the class `disabled` is a combination that does not exist (verified against the product data). Accessible names cannot be used: after any variant change the theme rebuilds every option's name with the suffix "Variant sold out or unavailable", available or not. Only some products have gaps (2026-11-10: all 10 hoodies, all 12 sweatshirts, 1 of 13 t-shirts; no phone cases), so the test starts from the Hoodies collection and tries sizes from largest down. If no gap exists, the test fails with a clear message rather than skipping silently.
+- **An in-stock product** is the first product card on a collection page (e.g., `/collections/hoodies` for a product with Size and Color pickers, `/collections/coffee-mugs-tumblers` for a single-variant product), confirmed on its product page by a submit button that is enabled and labelled "Add to cart". The button's state is read once it renders, without waiting, so a sold-out candidate costs one page load and the helper moves to the next card (first 5 cards). The choice is deterministic, so a failure replays the same way.
+- **A missing combination** is found on the product page itself: after a size is selected, any color radio with the class `disabled` is a combination that does not exist (verified against the product data). Accessible names cannot be used: after any variant change the theme rebuilds every option's name with the suffix "Variant sold out or unavailable", available or not. Only some products have gaps (2026-11-10: all 10 hoodies, all 12 sweatshirts, 1 of 13 t-shirts; no phone cases), so the test starts from the Hoodies collection and tries sizes from largest down. If no gap exists, the test fails with a clear message rather than skipping silently. Limit: the theme also marks a real variant that is sold out as `disabled`, and selecting it shows "Sold out" rather than "Unavailable". No variant was sold out on 2026-11-10; if one is, the test can pick it and fail on the button label.
 - The selected variant's id is read from the product form's hidden `id` input and compared with the `?variant=` URL parameter.
 
 ### 7.3 Checkout stop
@@ -218,10 +226,12 @@ The guard aborts the same request in every other test as a safety net, and fails
 | Page object | Methods |
 |---|---|
 | `Header` | `openSearch()`, `navTo(name)` (opens mobile menu if needed), `cartCount()`, `goHomeViaLogo()` |
-| `ContentPage` | `listLinks()` (collection cards), `openLink(name)` |
+| `ContentPage` | `goto(name)`, `heading(name)`, `listLinks()` (collection cards: name and path), `openLink(path)` |
 | `SearchPage` | `goto(term)`, `typeInHeader(term)`, `suggestions()`, `results()`, `resultsCount()`, `sortBy(option)`, `resultPrices()` |
-| `ProductPage` | `goto(handle)`, `title()`, `priceStatus()`, `selectOption(group, value)`, `unavailableOptions(group)`, `selectedVariantId()`, `addToCartButton()`, `setQuantity(n)`, `increaseQuantity()`, `decreaseQuantity()`, `addToCart()`, `confirmationDialog()` |
-| `CartPage` | `goto()`, `lines()`, `lineByName(name)`, `setLineQuantity(name, n)`, `removeLine(name)`, `estimatedTotal()`, `checkOut()`, `emptyMessage()` |
+| `ProductPage` | `goto(handle)`, `title` / `titleText()`, `priceStatus`, `optionValues(group)`, `selectOption(group, value)`, `unavailableOptions(group)`, `selectedVariantId()`, `addToCartButton`, `unavailableButton`, `quantity`, `setQuantity(n)`, `increaseQuantity()`, `decreaseQuantity()`, `addToCart()`, `confirmationDialog`, `closeConfirmation()` |
+| `CartPage` | `goto()`, `rows`, `lines()`, `lineByName(name)`, `lineTotalCents(name)`, `setLineQuantity(name, n)`, `removeLine(name)`, `estimatedTotalValue` / `estimatedTotalCents()`, `checkOut()`, `emptyMessage` |
+
+Properties (no parentheses) are Playwright locators; methods return values or perform actions.
 
 **Locator policy: roles first, IDs as fallback** (details and rationale in [`docs/dom-elements/README.md`](dom-elements/README.md)). This differs from the seed's skill, which ranks IDs first: role locators survive theme redesigns and double as an accessibility check, while many theme IDs embed generated section numbers that change on theme edits. IDs are used where no clean role exists (price block, cart rows and totals, menu drawer, product grid), matched by stable prefix.
 
@@ -239,6 +249,7 @@ Locator lessons from DOM discovery:
 ## 9. Traffic and rate limits
 
 - One worker, no parallelism.
+- Locally, `npm test` runs only `desktop-chrome`; `npm run test:mobile` runs the mobile job and `npm run test:all` runs everything in one burst.
 - Desktop and mobile run as separate scheduled jobs, hours apart, so each burst is the size of one job (about 32 tests).
 - No calls to JSON or AJAX endpoints from test code (7.2).
 - Analytics requests are aborted, which also cuts each page view's request count.

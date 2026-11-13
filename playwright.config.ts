@@ -21,6 +21,9 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
     actionTimeout: 15_000,
+    // Requests from service workers bypass context.route(), and with it the
+    // storefront guard, so service workers are not allowed to register.
+    serviceWorkers: 'block',
   },
   projects: [
     {

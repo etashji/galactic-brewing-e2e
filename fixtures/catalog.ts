@@ -51,8 +51,13 @@ export class Catalog {
     const paths = (await this.productPaths(collection)).slice(0, maxCandidates);
     for (const path of paths) {
       await this.page.goto(path);
-      const addToCart = this.page.getByRole('main').getByRole('button', { name: 'Add to cart' });
-      if (await addToCart.isEnabled().catch(() => false)) {
+      // The submit button exists whatever its state ("Add to cart", "Sold out",
+      // "Unavailable"). Wait for it once, then read its state without waiting, so
+      // a sold-out candidate costs one page load, not an action timeout.
+      const submit = this.page.getByRole('main').locator('[id^="ProductSubmitButton-"]').first();
+      await submit.waitFor();
+      const label = (await submit.innerText()).trim();
+      if ((await submit.isEnabled()) && label === 'Add to cart') {
         const title = (await this.page.getByRole('heading', { level: 1 }).innerText()).trim();
         return { handle: path.split('/').pop()!, title, path };
       }
