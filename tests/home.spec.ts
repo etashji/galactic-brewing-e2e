@@ -11,13 +11,11 @@ test.describe('Home page', () => {
     await expect(page).toHaveTitle(/galactic brewing/i);
     await expect(header.root).toBeVisible();
 
-    // Guard health check, once per run rather than in every test: analytics is
-    // still recognised, and no unknown third-party host appeared (test plan 7.1).
-    await page.waitForLoadState('load');
-    await expect.poll(() => guard.analyticsBlocked, { message: 'analytics requests should be blocked' }).toBeGreaterThan(0);
-    expect(
-      [...guard.unknownHosts],
-      'third-party hosts not on the guard allowlist (aborted); review and add to the allowlist or analytics list',
-    ).toEqual([]);
+    // Guard health check, once per run: the analytics list still recognises the
+    // store's analytics (test plan 7.1). Unknown third-party hosts fail every
+    // test through the guard itself.
+    await expect
+      .poll(() => guard.analyticsBlocked, { message: 'analytics requests should be blocked', timeout: 8_000 })
+      .toBeGreaterThan(0);
   });
 });

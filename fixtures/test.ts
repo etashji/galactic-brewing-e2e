@@ -24,16 +24,10 @@ export interface Fixtures {
  */
 export const test = base.extend<Fixtures>({
   guard: [
-    async ({ context, baseURL }, use, testInfo) => {
+    async ({ context, baseURL }, use) => {
       const guard = new StorefrontGuard(baseURL ?? config.baseURL);
       await guard.install(context);
       await use(guard);
-      if (guard.unknownHosts.size > 0) {
-        testInfo.annotations.push({
-          type: 'unknown third-party hosts (aborted)',
-          description: [...guard.unknownHosts].join(', '),
-        });
-      }
       guard.verify();
     },
     { auto: true },

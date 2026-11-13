@@ -8,7 +8,7 @@ This suite runs against a live store owned by a real business, so it is delibera
 
 - **Read-only.** Tests never complete a purchase or submit a form. The storefront guard (`fixtures/storefront-guard.ts`, installed on every test's browser context) aborts contact and newsletter posts and the checkout request, and fails the test unless it expected them.
 - **Light traffic.** CI runs on a schedule and on demand, not on every push: desktop at 06:00 UTC, mobile at 09:00 UTC. Tests run with one worker, and `npm test` runs the desktop job only.
-- **No tracking.** The guard aborts analytics (Google Analytics, Shopify telemetry) and payment-button telemetry, and aborts any third-party host not on its allowlist, so test traffic never reaches the store's reports or anyone else's. The home test fails if a new, unlisted third-party host appears.
+- **No tracking.** The guard aborts analytics (Google Analytics, Shopify telemetry) and payment-button telemetry, and aborts any third-party host not on its allowlist, so test traffic never reaches the store's reports or anyone else's. Any test that meets a third-party host not on the allowlist fails and names it (nothing is sent to it), so a newly added tracker is noticed on whichever page it loads.
 - **Resilient locators.** Role and label based locators (`getByRole`, `getByLabel`) over CSS selectors, so small redesigns don't break the suite.
 
 ## Getting started

@@ -5,7 +5,7 @@ import { type BrowserContext, type Request, type Route } from '@playwright/test'
  * - aborts analytics and payment-button telemetry so test traffic never shows
  *   up in anyone's reports;
  * - aborts every third-party host not on an allowlist, so a tracking pixel the
- *   store adds later cannot receive test traffic, and records it;
+ *   store adds later cannot receive test traffic, and fails the test naming it;
  * - aborts form submissions and checkout, records them, and fails the test
  *   unless the test said it expected them;
  * - fails the test with a clear message when the store rate-limits us.
@@ -84,11 +84,21 @@ export class StorefrontGuard {
     });
   }
 
-  /** Throws if the test was rate-limited or made a forbidden request it did not expect. */
+  /**
+   * Throws if the test was rate-limited, hit a third-party host not on the
+   * allowlist, or made a forbidden request it did not expect.
+   */
   verify(): void {
     if (this.rateLimited.length > 0) {
       throw new Error(
         `Rate limited (429 / local_rate_limited); this is throttling, not a site defect. Responses:\n  ${this.rateLimited.join('\n  ')}`,
+      );
+    }
+    if (this.unknownHosts.size > 0) {
+      throw new Error(
+        `Aborted requests to third-party hosts not on the guard allowlist: ${[...this.unknownHosts].join(', ')}. ` +
+          'Nothing was sent to them. Classify each in fixtures/storefront-guard.ts: ANALYTICS_HOSTS if it tracks, ' +
+          'ALLOWED_THIRD_PARTY_HOSTS if the page needs it.',
       );
     }
     const unexpected = this.attempts.filter((a) => !this.expected.has(a.kind));
@@ -110,6 +120,9 @@ export class StorefrontGuard {
       return route.abort('blockedbyclient');
     }
 
+    // Assumes the store serves everything from the exact BASE_URL host (true on
+    // 2026-11-13). A www./checkout. subdomain would be treated as unknown and
+    // fail loudly in verify(); add it to the allowlist if the store moves.
     if (url.host !== this.storeHost && !ALLOWED_THIRD_PARTY_HOSTS.some((h) => h.test(url.host))) {
       this.unknownHosts.add(url.host);
       return route.abort('blockedbyclient');

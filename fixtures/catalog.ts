@@ -55,8 +55,9 @@ export class Catalog {
       // "Unavailable"). Wait for it once, then read its state without waiting, so
       // a sold-out candidate costs one page load, not an action timeout.
       const submit = this.page.getByRole('main').locator('[id^="ProductSubmitButton-"]').first();
-      await submit.waitFor();
-      const label = (await submit.innerText()).trim();
+      await submit.waitFor({ state: 'attached' });
+      // textContent, not innerText: unaffected by CSS text-transform.
+      const label = ((await submit.textContent()) ?? '').replace(/\s+/g, ' ').trim();
       if ((await submit.isEnabled()) && label === 'Add to cart') {
         const title = (await this.page.getByRole('heading', { level: 1 }).innerText()).trim();
         return { handle: path.split('/').pop()!, title, path };
