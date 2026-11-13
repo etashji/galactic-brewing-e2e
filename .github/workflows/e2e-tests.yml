@@ -1,12 +1,19 @@
 # Runs against the live store, so it is NOT triggered on every push.
-# Nightly schedule plus manual runs keep traffic light and avoid tripping
-# Shopify bot protection.
+# Desktop and mobile run as separate scheduled jobs hours apart, so each burst
+# of traffic is the size of one job (test plan 4.7, 9, 10).
 name: E2E Tests
 
 on:
   schedule:
-    - cron: '0 6 * * *'
+    - cron: '0 6 * * *' # desktop
+    - cron: '0 9 * * *' # mobile
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Which job to run
+        type: choice
+        options: [desktop, mobile, both]
+        default: desktop
 
 permissions:
   contents: read
@@ -16,38 +23,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  e2e:
-    name: Playwright
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Official Playwright image ships Node and browsers preinstalled.
-    # Keep the tag in sync with @playwright/test in package.json.
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.0-noble
-    steps:
-      - uses: actions/checkout@v4
+  desktop:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 6 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.suite != 'mobile')
+    uses: ./.github/workflows/playwright-run.yml
+    with:
+      suite: desktop
+      projects: --project=desktop-chrome
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Run tests
-        run: npx playwright test
-
-      - name: Upload HTML report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 14
-
-      - name: Upload failure artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results
-          path: test-results/
-          retention-days: 14
+  mobile:
+    # Runs after desktop when both are requested, so the two never overlap.
+    needs: desktop
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'schedule' && github.event.schedule == '0 9 * * *') ||
+        (github.event_name == 'workflow_dispatch' && inputs.suite != 'desktop')
+      )
+    uses: ./.github/workflows/playwright-run.yml
+    with:
+      suite: mobile
+      projects: --project=mobile-chrome --project=mobile-safari
