@@ -6,14 +6,12 @@ import { parseCents } from './money';
  * (~1 s); wait on the estimated total, the row count or the empty heading.
  */
 export class CartPage {
-  readonly heading: Locator;
   readonly emptyMessage: Locator;
   readonly rows: Locator;
   readonly estimatedTotalValue: Locator;
   readonly checkOutButton: Locator;
 
   constructor(private readonly page: Page) {
-    this.heading = page.getByRole('heading', { name: 'Your cart', exact: true });
     this.emptyMessage = page.getByRole('heading', { name: 'Your cart is empty' });
     this.rows = page.locator('tr[id^="CartItem-"]');
     this.estimatedTotalValue = page.locator('.totals__total-value');

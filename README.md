@@ -8,7 +8,7 @@ This suite runs against a live store owned by a real business, so it is delibera
 
 - **Read-only.** Tests never complete a purchase or submit a form. The storefront guard (`fixtures/storefront-guard.ts`, installed on every test's browser context) aborts contact and newsletter posts and the checkout request, and fails the test unless it expected them.
 - **Light traffic.** CI runs on a schedule and on demand, not on every push: desktop at 06:00 UTC, mobile at 09:00 UTC. Tests run with one worker, and `npm test` runs the desktop job only.
-- **No tracking.** The guard aborts analytics (Google Analytics, Shopify telemetry) and payment-button telemetry, and aborts any third-party host not on its allowlist, so test traffic never reaches the store's reports or anyone else's. Any test that meets a third-party host not on the allowlist fails and names it (nothing is sent to it), so a newly added tracker is noticed on whichever page it loads.
+- **No tracking.** The guard aborts analytics (Google Analytics, Shopify telemetry) and payment-button telemetry, and aborts any third-party host not on its allowlist, so test traffic never reaches the store's reports or anyone else's. Any test that meets a third-party host not on the allowlist fails and names it (nothing is sent to it), so a newly added tracker is noticed on whichever page it loads. WebSockets are blocked the same way. Redirects are the one gap the browser leaves: they cannot be aborted, so a redirect into a blocked host fails the test instead (test plan 7.1).
 - **Resilient locators.** Role and label based locators (`getByRole`, `getByLabel`) over CSS selectors, so small redesigns don't break the suite.
 
 ## Getting started
@@ -26,6 +26,7 @@ npm test
 | `npm run test:all` | Run every project in one go (more traffic; avoid repeating) |
 | `npm run test:headed` | Run the desktop job with a visible browser |
 | `npm run test:ui` | Open Playwright UI mode |
+| `npm run test:debug` | Run the desktop job in the Playwright inspector |
 | `npm run test:report` | Open the last HTML report |
 | `npm run typecheck` | Type-check the project |
 

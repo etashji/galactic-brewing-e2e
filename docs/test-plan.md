@@ -48,7 +48,7 @@ One spec file per product area, one page object per page.
 config/index.ts                 base URL, timeouts
 playwright.config.ts            projects: desktop-chrome, mobile-chrome, mobile-safari
 fixtures/
-  test.ts                       extended `test`: page objects, storefront guard, catalog helper; atPath() URL helper
+  test.ts                       extended `test`: most page objects, storefront guard, catalog helper; atPath() URL helper
   storefront-guard.ts           the guard (7.1, 7.3)
   catalog.ts                    reads product cards from collection pages; finds in-stock products, search terms and missing variant combinations
   accessibility.ts              axe scan with the 4.6 exceptions
@@ -78,7 +78,7 @@ tests/
 
 Test names follow the seed convention: action, target, expected outcome. Tags: `@safari` marks a test that also runs on WebKit (4.7); `@mobile-only` marks a test that runs only in mobile projects.
 
-### 4.1 `home.spec.ts` — Home page (exists)
+### 4.1 `home.spec.ts` — Home page
 1. `loads successfully`
 
 ### 4.2 `navigation.spec.ts` — Navigation
@@ -161,14 +161,15 @@ So this suite uses **independent tests with Playwright's default per-test fixtur
 
 | Hook | Use |
 |---|---|
-| Fixtures (`fixtures/test.ts`) | Build page objects; install the storefront guard on every page (auto fixture); provide the catalog helper. |
+| Fixtures (`fixtures/test.ts`) | Build the shared page objects (header, home, search, product, cart; `ContentPage` is built in `navigation.spec.ts`, its only user); install the storefront guard on every page (auto fixture); provide the catalog helper. |
 | `beforeEach` | Only where a whole describe block starts on the same page (e.g., navigate to a product). |
 | `afterEach` / `afterAll` | None needed. Video, trace, and screenshot retention is handled by config (`retain-on-failure`). |
 
 Cart tests that need items already in the cart add them through the product page UI in the test itself, so every test exercises the real flow and can run alone. (Setting up through `/cart/add.js` would be faster, but that endpoint family is rate-limited for automated clients; see 7.2.)
 
 **Relationship to the seed's conventions.** The seed's planning skill itself reserves independent `beforeEach`-style tests for "tests that are truly independent and have lightweight setup (e.g., … home page verification)", which describes every test here. Of the seed's other conventions:
-- **Kept:** page objects per page, the test naming pattern, an explicit timeout on every test (section 6), no hard-coded sleeps, failure diagnostics that separate network failures from locator failures.
+- **Kept:** page objects per page, the test naming pattern, an explicit timeout on every test (section 6), no hard-coded sleeps.
+- **Deferred:** the seed's failure diagnostics that separate network failures from locator failures (its error classifier) are not ported yet; see section 9. Rate limiting and guard blocks already fail with their own named messages.
 - **Dropped, nothing to apply to:** login and client selection, error-modal `Promise.race`, entity prefixes and cleanup steps.
 - **Changed:** locator preference is roles first, IDs as fallback (section 8).
 - **Overridden on evidence:** worker-per-file. The store rate-limits automated traffic and the ground rules call for light load, so `workers` stays at 1.
@@ -202,6 +203,9 @@ No `page.waitForTimeout`. Wait on visible state: the cart dialog, the header car
 - Aborts `POST` to `/contact` (contact and newsletter forms), the checkout `POST /cart` (body contains `checkout=`), and checkout page loads or non-GET requests to `/checkout` or `/checkouts/` on the store host, records the attempt, and fails the test unless the test explicitly expected it (`guard.expect(kind)`).
 - Aborts every third-party host that is neither analytics nor on the allowlist (`cdn.shopify.com`, `*.shopifycdn.com`, `shop.app`, `pay.google.com`, `www.gstatic.com`, `www.paypal.com`, `www.paypalobjects.com`), so a tracking pixel added to the store later cannot receive test traffic. Any test that meets such a host fails at teardown with a message naming it, on whichever page the host loads, so the host gets classified (analytics list or allowlist) before the suite goes green again. The guard assumes the store serves everything from the exact `BASE_URL` host; a `www.` or `checkout.` subdomain would fail the same way.
 - Service workers are blocked in `playwright.config.ts`: their requests bypass `context.route()` and would bypass the guard.
+- WebSockets also bypass `context.route()`; the guard routes them separately, never connects them to the server, and fails the test naming the host. None were seen on the store.
+- **Redirects cannot be aborted.** Route handlers see only the first URL of a redirect chain; the browser follows the rest. The guard watches every redirected request and fails the test, naming the chain, if a redirect reaches an analytics host, an unlisted host or a checkout path. That request was sent, so treat such a failure as something to investigate before the next run. The proxy audit below found no such redirect.
+- A `POST /cart` whose body cannot be read (null or not URL-encoded) is treated as checkout too; tests never submit the cart form for any other reason.
 - Blocking analytics was verified safe: pages, variant switching, and add to cart work with all 72 analytics calls aborted. The analytics scripts then log two uncaught "Failed to fetch" page errors, so tests must not treat every page error as a failure.
 - Blocked hosts (observed 2026-11-13): `*.google-analytics.com`, `analytics.google.com`, `googletagmanager.com`, `www.google.com/g/collect`, `monorail-edge.shopifysvc.com`, `otlp-http-production.shopifysvc.com`, `error-analytics-sessions-production.shopifysvc.com`, `csp.withgoogle.com` (security-policy violation reports, seen when checkout is aborted), and on the store host `/.well-known/shopify/monorail` and `/api/collect`. Also the express-checkout buttons' own telemetry: `play.google.com/log` (Google Pay) and `www.paypal.com/xoplatform/logger` (PayPal); their functional calls stay allowed. Implemented in `fixtures/storefront-guard.ts`.
 - Third-party audit 2026-11-13 (home → collection → product → add to cart → cart): every remaining outbound request goes to Shopify, shop.app, Google Pay or PayPal assets. No agency or other third-party tracking host is contacted, and the store's pixels (GA4 app pixel, Shopify app pixel, an empty custom pixel) only send through the blocked endpoints above. Confirmed out of band the same day by running tests through a logging proxy on Chromium and WebKit: the browsers opened connections only to the store host and the allowlisted hosts, including from workers and iframes. The store-host analytics paths share a connection with page loads, so for those the in-band count is the evidence.
@@ -243,12 +247,14 @@ Locator lessons from DOM discovery:
 - Cart Remove is a link, not a button.
 - Nav links need `exact: true` (a loose `name: 'Coffee'` also matches the hidden "Shop All Coffee" link and times out on mobile).
 - Search results use a different grid structure than collections; see the catalog.
+- On mobile the search Sort by select is hidden; sorting goes through the "Filter and sort" drawer (`#SortBy-mobile`, then Apply). See `docs/dom-elements/search.md`.
 
 ---
 
 ## 9. Traffic and rate limits
 
 - One worker, no parallelism.
+- In CI a run stops after 5 failed tests (`maxFailures`), so a failure that hits every test (throttling, a new tracker) is not retried across the whole suite at triple the traffic.
 - Locally, `npm test` runs only `desktop-chrome`; `npm run test:mobile` runs the mobile job and `npm run test:all` runs everything in one burst.
 - Desktop and mobile run as separate scheduled jobs, hours apart, so each burst is the size of one job (about 32 tests).
 - No calls to JSON or AJAX endpoints from test code (7.2).
@@ -264,7 +270,7 @@ Locator lessons from DOM discovery:
   - **Mobile job,** 09:00 UTC: `--project=mobile-chrome --project=mobile-safari`
 - Manual runs choose desktop, mobile, or both.
 - Playwright container (already includes Chromium and WebKit), typecheck, and an HTML report artifact per job.
-- Add `@axe-core/playwright`.
+- `@axe-core/playwright` is a dev dependency (accessibility scans, 4.6).
 - Retries 2 in CI so one slow page load does not fail a run.
 
 ---

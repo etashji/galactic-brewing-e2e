@@ -5,7 +5,10 @@ import { type BrowserContext, type Request, type Route } from '@playwright/test'
  * - aborts analytics and payment-button telemetry so test traffic never shows
  *   up in anyone's reports;
  * - aborts every third-party host not on an allowlist, so a tracking pixel the
- *   store adds later cannot receive test traffic, and fails the test naming it;
+ *   store adds later cannot receive test traffic, and fails the test naming it
+ *   (WebSockets too, through routeWebSocket);
+ * - fails the test when a redirect reaches a blocked host or path: route
+ *   handlers never see redirect targets, so those can be detected, not aborted;
  * - aborts form submissions and checkout, records them, and fails the test
  *   unless the test said it expected them;
  * - fails the test with a clear message when the store rate-limits us.
@@ -51,6 +54,12 @@ export class StorefrontGuard {
   readonly rateLimited: string[] = [];
   /** Third-party hosts that were neither analytics nor allowlisted; their requests were aborted. */
   readonly unknownHosts = new Set<string>();
+  /**
+   * Redirect targets that would have been blocked. Route handlers only see the
+   * first URL of a redirect chain, so these requests were SENT; they can only be
+   * detected, and fail the test.
+   */
+  readonly redirectLeaks: string[] = [];
   analyticsBlocked = 0;
 
   private readonly storeHost: string;
@@ -71,6 +80,21 @@ export class StorefrontGuard {
 
   async install(context: BrowserContext): Promise<void> {
     await context.route('**/*', (route) => this.handle(route));
+    // WebSockets bypass context.route(). None were seen on the store; any that
+    // appear are never connected to the server and fail the test like an unknown host.
+    await context.routeWebSocket(/.*/, (ws) => {
+      this.unknownHosts.add(`${new URL(ws.url()).host} (WebSocket)`);
+      ws.close();
+    });
+    // The browser follows redirects without calling the route handler again.
+    context.on('request', (request) => {
+      if (!request.redirectedFrom()) return;
+      const url = new URL(request.url());
+      const kind = this.forbiddenKind(request, url);
+      if (this.isAnalytics(url) || this.isUnknownHost(url) || kind) {
+        this.redirectLeaks.push(`${request.redirectedFrom()!.url()} -> ${request.method()} ${request.url()}`);
+      }
+    });
     context.on('response', async (response) => {
       const status = response.status();
       if (status === 429) {
@@ -89,6 +113,12 @@ export class StorefrontGuard {
    * allowlist, or made a forbidden request it did not expect.
    */
   verify(): void {
+    if (this.redirectLeaks.length > 0) {
+      throw new Error(
+        `A redirect reached a host or path the guard blocks; the request was sent because route handlers ` +
+          `cannot see redirect targets. Investigate before the next run:\n  ${this.redirectLeaks.join('\n  ')}`,
+      );
+    }
     if (this.rateLimited.length > 0) {
       throw new Error(
         `Rate limited (429 / local_rate_limited); this is throttling, not a site defect. Responses:\n  ${this.rateLimited.join('\n  ')}`,
@@ -120,10 +150,7 @@ export class StorefrontGuard {
       return route.abort('blockedbyclient');
     }
 
-    // Assumes the store serves everything from the exact BASE_URL host (true on
-    // 2026-11-13). A www./checkout. subdomain would be treated as unknown and
-    // fail loudly in verify(); add it to the allowlist if the store moves.
-    if (url.host !== this.storeHost && !ALLOWED_THIRD_PARTY_HOSTS.some((h) => h.test(url.host))) {
+    if (this.isUnknownHost(url)) {
       this.unknownHosts.add(url.host);
       return route.abort('blockedbyclient');
     }
@@ -135,6 +162,15 @@ export class StorefrontGuard {
     }
 
     return route.fallback();
+  }
+
+  /**
+   * Neither the store nor an allowlisted third party. Assumes the store serves
+   * everything from the exact BASE_URL host (true on 2026-11-13); a www. or
+   * checkout. subdomain would count as unknown and fail loudly in verify().
+   */
+  private isUnknownHost(url: URL): boolean {
+    return url.host !== this.storeHost && !ALLOWED_THIRD_PARTY_HOSTS.some((h) => h.test(url.host));
   }
 
   private isAnalytics(url: URL): boolean {
@@ -165,7 +201,12 @@ export class StorefrontGuard {
     if (path === '/contact') return 'contact-form';
     // The Check out button submits the cart form: POST /cart with `checkout=` in the body.
     // Shopify creates the checkout session while handling this POST, so it must be stopped here.
-    if (path === '/cart' && /(^|&)checkout(=|&|$)/.test(request.postData() ?? '')) return 'checkout';
+    if (path === '/cart') {
+      // A body that cannot be read (null, or not URL-encoded) is treated as
+      // checkout too: tests never submit the cart form for any other reason.
+      const body = request.postData();
+      if (body === null || !body.includes('=') || /(^|&)checkout(=|&|$)/.test(body)) return 'checkout';
+    }
 
     return null;
   }
