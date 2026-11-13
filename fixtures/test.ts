@@ -2,6 +2,7 @@ import { test as base, expect } from '@playwright/test';
 import { config } from '../config';
 import { Header } from '../pages/components/header';
 import { HomePage } from '../pages/home-page';
+import { ProductPage } from '../pages/product-page';
 import { SearchPage } from '../pages/search-page';
 import { Catalog } from './catalog';
 import { StorefrontGuard } from './storefront-guard';
@@ -12,6 +13,7 @@ interface Fixtures {
   header: Header;
   homePage: HomePage;
   searchPage: SearchPage;
+  productPage: ProductPage;
 }
 
 /**
@@ -32,6 +34,7 @@ export const test = base.extend<Fixtures>({
   header: async ({ page }, use) => use(new Header(page)),
   homePage: async ({ page }, use) => use(new HomePage(page)),
   searchPage: async ({ page, header }, use) => use(new SearchPage(page, header)),
+  productPage: async ({ page }, use) => use(new ProductPage(page)),
 });
 
 export { expect };

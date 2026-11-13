@@ -227,6 +227,7 @@ The guard aborts the same request in every other test as a safety net, and fails
 Locator lessons from DOM discovery:
 - Variant options are clicked through their **visible** `<label>`: for under 500 ms after each switch the theme keeps the old option block beside the new one.
 - Unavailable options are found by the `disabled` class, not by accessible name.
+- After a variant click, wait for the theme to *replace* the `variant-selects` block before reading option state (`ProductPage.selectOption` tags the old block and waits for it to go). Waiting only for a single block passes before the re-render starts and reads the previous selection's availability (found 2026-11-13).
 - The added-to-cart dialog stays open; close it with Close or Continue shopping (Escape does nothing).
 - Cart Remove is a link, not a button.
 - Nav links need `exact: true` (a loose `name: 'Coffee'` also matches the hidden "Shop All Coffee" link and times out on mobile).

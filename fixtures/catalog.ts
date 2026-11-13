@@ -1,4 +1,5 @@
 import { type Page } from '@playwright/test';
+import { ProductPage } from '../pages/product-page';
 
 /**
  * Finds products by reading the live pages (test plan 7.2). Never calls the
@@ -58,6 +59,31 @@ export class Catalog {
     }
     throw new Error(
       `No in-stock product among the first ${paths.length} cards of /collections/${collection}: ${paths.join(', ')}`,
+    );
+  }
+
+  /**
+   * On the current product page, selects a combination that does not exist and
+   * returns it. Tries sizes from largest down; after each size, any color the
+   * theme marks `disabled` is a missing combination. Fails, rather than
+   * skipping, when the product has none.
+   */
+  async selectMissingCombination(
+    product: ProductPage,
+    rowGroup = 'Size',
+    columnGroup = 'Color',
+  ): Promise<{ [group: string]: string }> {
+    const rows = (await product.optionValues(rowGroup)).map((o) => o.value).reverse();
+    for (const row of rows) {
+      await product.selectOption(rowGroup, row);
+      const [missing] = await product.unavailableOptions(columnGroup);
+      if (missing) {
+        await product.selectOption(columnGroup, missing);
+        return { [rowGroup]: row, [columnGroup]: missing };
+      }
+    }
+    throw new Error(
+      `"${await product.titleText()}" has no missing ${rowGroup} × ${columnGroup} combination; pick a product with gaps`,
     );
   }
 }
