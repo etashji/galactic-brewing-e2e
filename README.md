@@ -54,7 +54,14 @@ The full plan is in [docs/test-plan.md](docs/test-plan.md).
 
 - [x] Home page loads
 - [x] Navigation (header nav, content pages, collections, logo, footer, 404, mobile menu)
-- [ ] Search
-- [ ] Product page
-- [ ] Cart
-- [ ] Accessibility
+- [x] Search (header search, predictive suggestions, no results, sort by price)
+- [x] Product page (variants, sold-out state, quantity, add to cart)
+- [x] Cart (lines, quantity, remove, empty state, checkout stopped by the guard)
+- [x] Accessibility (axe, WCAG 2.1 A/AA, critical and serious only)
+
+### Known accessibility findings
+
+These are theme issues the suite cannot fix, so the accessibility tests exempt them narrowly (test plan 4.6):
+
+- **`color-contrast` is disabled.** Every page fails it (47 elements on the home page, 2026-11-13).
+- **The product-form quantity input is exempt from the `label` rule.** It has no programmatic label (critical). Every other element must pass `label`.

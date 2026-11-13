@@ -1,6 +1,6 @@
 # Test Plan — Galactic Brewing E2E
 
-**Status:** v3. Readiness check and DOM element catalog complete; every decision confirmed 2026-11-10. Not yet implemented beyond the existing home page smoke test.
+**Status:** v3, implemented 2026-11-13. Every test in section 4 exists and passes against the live store: desktop-chrome 32, mobile-chrome 28, mobile-safari 5. Decisions confirmed 2026-11-10.
 **Target:** https://galacticbrewing.com (a demo storefront on live Shopify, theme "Ride" 15.4.0, a Dawn-family theme)
 **Stack:** Playwright + TypeScript; Chromium (desktop and mobile), WebKit (Safari-specific tests)
 
