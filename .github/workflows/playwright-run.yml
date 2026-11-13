@@ -1,0 +1,54 @@
+# One Playwright run, called by e2e-tests.yml for the desktop and mobile jobs.
+name: Playwright run
+
+on:
+  workflow_call:
+    inputs:
+      suite:
+        description: Job name, used for artifact names
+        type: string
+        required: true
+      projects:
+        description: Playwright --project flags
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Playwright (${{ inputs.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Official Playwright image ships Node, Chromium and WebKit preinstalled.
+    # Keep the tag in sync with @playwright/test in package.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.0-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npx playwright test ${{ inputs.projects }}
+
+      - name: Upload HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ inputs.suite }}
+          path: playwright-report/
+          retention-days: 14
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ inputs.suite }}
+          path: test-results/
+          retention-days: 14

@@ -4,6 +4,7 @@ import { config } from './config';
 /**
  * Tests run against a live store, so keep the load light:
  * one worker locally and in CI, and retries only in CI.
+ * Desktop and mobile run as separate CI jobs hours apart (test plan 4.7, 10).
  * @see https://playwright.dev/docs/test-configuration
  */
 export default defineConfig({
@@ -23,8 +24,19 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'chromium',
+      name: 'desktop-chrome',
       use: { ...devices['Desktop Chrome'] },
+      grepInvert: /@mobile-only/,
+    },
+    {
+      name: 'mobile-chrome',
+      use: { ...devices['Pixel 7'] },
+      testIgnore: /accessibility\.spec\.ts/,
+    },
+    {
+      name: 'mobile-safari',
+      use: { ...devices['iPhone 13'] },
+      grep: /@safari/,
     },
   ],
 });

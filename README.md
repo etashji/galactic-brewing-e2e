@@ -7,14 +7,14 @@ End-to-end tests for the [Galactic Brewing](https://galacticbrewing.com) storefr
 This suite runs against a live store owned by a real business, so it is deliberately polite:
 
 - **Read-only.** Tests never complete a purchase or submit a form. Flows stop before checkout, or outgoing requests are intercepted with `page.route()`.
-- **Light traffic.** CI runs nightly and on demand, not on every push. Tests run with one worker.
+- **Light traffic.** CI runs on a schedule and on demand, not on every push: desktop at 06:00 UTC, mobile at 09:00 UTC. Tests run with one worker.
 - **Resilient locators.** Role and label based locators (`getByRole`, `getByLabel`) over CSS selectors, so small redesigns don't break the suite.
 
 ## Getting started
 
 ```bash
 npm install
-npx playwright install chromium
+npx playwright install chromium webkit
 npm test
 ```
 
@@ -38,6 +38,23 @@ tests/        specs; import `test` and `expect` from fixtures/test, not @playwri
 .github/      nightly + manual CI workflow, Dependabot
 ```
 
+## Projects
+
+| Project | Device | Runs |
+|---|---|---|
+| `desktop-chrome` | Desktop Chrome | every spec except `@mobile-only` tests |
+| `mobile-chrome` | Pixel 7 | every spec except accessibility |
+| `mobile-safari` | iPhone 13 (WebKit) | only tests tagged `@safari` |
+
+Run one with `npx playwright test --project=desktop-chrome`. WebKit needs `npx playwright install webkit` locally.
+
 ## Coverage
 
+The full plan is in [docs/test-plan.md](docs/test-plan.md).
+
 - [x] Home page loads
+- [x] Navigation (header nav, content pages, collections, logo, footer, 404, mobile menu)
+- [ ] Search
+- [ ] Product page
+- [ ] Cart
+- [ ] Accessibility
