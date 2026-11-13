@@ -1,5 +1,6 @@
 import { test as base, expect } from '@playwright/test';
 import { config } from '../config';
+import { CartPage } from '../pages/cart-page';
 import { Header } from '../pages/components/header';
 import { HomePage } from '../pages/home-page';
 import { ProductPage } from '../pages/product-page';
@@ -7,13 +8,14 @@ import { SearchPage } from '../pages/search-page';
 import { Catalog } from './catalog';
 import { StorefrontGuard } from './storefront-guard';
 
-interface Fixtures {
+export interface Fixtures {
   guard: StorefrontGuard;
   catalog: Catalog;
   header: Header;
   homePage: HomePage;
   searchPage: SearchPage;
   productPage: ProductPage;
+  cartPage: CartPage;
 }
 
 /**
@@ -35,6 +37,7 @@ export const test = base.extend<Fixtures>({
   homePage: async ({ page }, use) => use(new HomePage(page)),
   searchPage: async ({ page, header }, use) => use(new SearchPage(page, header)),
   productPage: async ({ page }, use) => use(new ProductPage(page)),
+  cartPage: async ({ page }, use) => use(new CartPage(page)),
 });
 
 export { expect };
