@@ -195,6 +195,8 @@ No `page.waitForTimeout`. Wait on visible state: the cart dialog, the header car
 - Aborts requests to analytics endpoints (Google Analytics, Shopify monorail and OTLP telemetry) on every run, so test traffic never appears in the store's reports.
 - Aborts `POST` to `/contact` (contact and newsletter forms), the checkout `POST /cart` (body contains `checkout=`), and any request to `/checkout` or `/checkouts/`, records the attempt, and fails the test unless the test explicitly expected it.
 - Blocking analytics was verified safe: pages, variant switching, and add to cart work with all 72 analytics calls aborted. The analytics scripts then log two uncaught "Failed to fetch" page errors, so tests must not treat every page error as a failure.
+- Blocked hosts (observed 2026-11-13): `*.google-analytics.com`, `analytics.google.com`, `googletagmanager.com`, `www.google.com/g/collect`, `monorail-edge.shopifysvc.com`, `otlp-http-production.shopifysvc.com`, `error-analytics-sessions-production.shopifysvc.com`, and on the store host `/.well-known/shopify/monorail` and `/api/collect`. Implemented in `fixtures/storefront-guard.ts`.
+- The checkout rule covers only checkout page loads and non-GET requests on the store host: every page fetches the static script `/checkouts/internal/preloads.js`, which is harmless and must not trip the guard.
 
 ### 7.2 Catalog: products come from the pages, not the JSON API
 No test or fixture calls `/products.json`, `/products/*.js`, or `/cart/*.js`; those endpoints are rate-limited for automated clients (section 2). Product data is read from pages the tests load anyway:
@@ -204,7 +206,7 @@ No test or fixture calls `/products.json`, `/products/*.js`, or `/cart/*.js`; th
 - The selected variant's id is read from the product form's hidden `id` input and compared with the `?variant=` URL parameter.
 
 ### 7.3 Checkout stop
-The Check out button submits the cart form: `POST /cart` with body `updates[]=…&checkout=`. Shopify creates the checkout session while handling that POST and then redirects, so intercepting `/checkouts/` would be too late. `cart.spec.ts` test 6 therefore aborts the `POST /cart` whose body contains `checkout=`, and asserts that exactly that request was attempted. Nothing reaches the server. (Verified 2026-11-10.)
+The Check out button submits the cart form: `POST /cart` with body `updates[]=…&checkout=`. Shopify creates the checkout session while handling that POST and then redirects, so intercepting `/checkouts/` would be too late. `cart.spec.ts` test 6 therefore aborts the `POST /cart` whose body contains `checkout=`, and asserts that exactly that request was attempted (`guard.attemptsOf('checkout')`, after `guard.expect('checkout')`). Nothing reaches the server. (Verified 2026-11-10 and again through the guard 2026-11-13.) Because the aborted request is a navigation, Chromium then shows its own error page (`chrome-error://chromewebdata/`), so the test asserts on the recorded attempt, not on the URL.
 
 The guard aborts the same request in every other test as a safety net, and fails the test if it was not expected.
 

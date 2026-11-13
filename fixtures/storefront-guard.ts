@@ -1,0 +1,128 @@
+import { type BrowserContext, type Request, type Route } from '@playwright/test';
+
+/**
+ * Keeps the suite polite to the live store (test plan 7.1, 7.3, 9):
+ * - aborts analytics so test traffic never shows up in the store's reports;
+ * - aborts form submissions and checkout, records them, and fails the test
+ *   unless the test said it expected them;
+ * - fails the test with a clear message when the store rate-limits us.
+ */
+
+export type ForbiddenKind = 'contact-form' | 'checkout';
+
+export interface BlockedAttempt {
+  kind: ForbiddenKind;
+  method: string;
+  url: string;
+}
+
+/** Third-party analytics hosts, observed on the live store 2026-11-13. */
+const ANALYTICS_HOSTS = [
+  /(^|\.)google-analytics\.com$/,
+  /(^|\.)analytics\.google\.com$/,
+  /(^|\.)googletagmanager\.com$/,
+  /^monorail-edge\.shopifysvc\.com$/,
+  /^otlp-http-production\.shopifysvc\.com$/,
+  /^error-analytics-sessions-production\.shopifysvc\.com$/,
+];
+
+export class StorefrontGuard {
+  readonly attempts: BlockedAttempt[] = [];
+  readonly rateLimited: string[] = [];
+  analyticsBlocked = 0;
+
+  private readonly storeHost: string;
+  private readonly expected = new Set<ForbiddenKind>();
+
+  constructor(baseURL: string) {
+    this.storeHost = new URL(baseURL).host;
+  }
+
+  /** Declare that this test deliberately triggers a blocked request of this kind. */
+  expect(kind: ForbiddenKind): void {
+    this.expected.add(kind);
+  }
+
+  attemptsOf(kind: ForbiddenKind): BlockedAttempt[] {
+    return this.attempts.filter((a) => a.kind === kind);
+  }
+
+  async install(context: BrowserContext): Promise<void> {
+    await context.route('**/*', (route) => this.handle(route));
+    context.on('response', async (response) => {
+      const status = response.status();
+      if (status === 429) {
+        this.rateLimited.push(`${status} ${response.url()}`);
+        return;
+      }
+      if (status >= 400 && new URL(response.url()).host === this.storeHost) {
+        const body = await response.text().catch(() => '');
+        if (body.includes('local_rate_limited')) this.rateLimited.push(`${status} ${response.url()}`);
+      }
+    });
+  }
+
+  /** Throws if the test was rate-limited or made a forbidden request it did not expect. */
+  verify(): void {
+    if (this.rateLimited.length > 0) {
+      throw new Error(
+        `Rate limited by the store (429 / local_rate_limited); this is throttling, not a site defect:\n  ${this.rateLimited.join('\n  ')}`,
+      );
+    }
+    const unexpected = this.attempts.filter((a) => !this.expected.has(a.kind));
+    if (unexpected.length > 0) {
+      throw new Error(
+        `Storefront guard blocked requests this test did not expect:\n  ${unexpected
+          .map((a) => `${a.kind}: ${a.method} ${a.url}`)
+          .join('\n  ')}`,
+      );
+    }
+  }
+
+  private async handle(route: Route): Promise<void> {
+    const request = route.request();
+    const url = new URL(request.url());
+
+    if (this.isAnalytics(url)) {
+      this.analyticsBlocked++;
+      return route.abort('blockedbyclient');
+    }
+
+    const kind = this.forbiddenKind(request, url);
+    if (kind) {
+      this.attempts.push({ kind, method: request.method(), url: request.url() });
+      return route.abort('blockedbyclient');
+    }
+
+    return route.fallback();
+  }
+
+  private isAnalytics(url: URL): boolean {
+    if (ANALYTICS_HOSTS.some((h) => h.test(url.host))) return true;
+    if (url.host === 'www.google.com' && url.pathname.startsWith('/g/collect')) return true;
+    if (url.host === this.storeHost) {
+      return url.pathname.startsWith('/.well-known/shopify/monorail') || url.pathname === '/api/collect';
+    }
+    return false;
+  }
+
+  private forbiddenKind(request: Request, url: URL): ForbiddenKind | null {
+    if (url.host !== this.storeHost) return null;
+
+    // A checkout page load or a write to it. Every page fetches the static script
+    // /checkouts/internal/preloads.js (GET, resource type "script"); that one is harmless.
+    const path = url.pathname.replace(/\/+$/, '');
+    const isCheckoutPath = path === '/checkout' || path.startsWith('/checkouts/');
+    if (isCheckoutPath && (request.resourceType() === 'document' || request.method() !== 'GET')) {
+      return 'checkout';
+    }
+
+    if (request.method() !== 'POST') return null;
+    if (path === '/contact') return 'contact-form';
+    // The Check out button submits the cart form: POST /cart with `checkout=` in the body.
+    // Shopify creates the checkout session while handling this POST, so it must be stopped here.
+    if (path === '/cart' && /(^|&)checkout(=|&|$)/.test(request.postData() ?? '')) return 'checkout';
+
+    return null;
+  }
+}

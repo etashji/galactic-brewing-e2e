@@ -32,8 +32,9 @@ Set `BASE_URL` to point the suite somewhere else.
 
 ```
 config/       central configuration (base URL, timeouts)
-pages/        page objects
-tests/        specs
+fixtures/     extended test: storefront guard, catalog helper, page objects
+pages/        page objects (pages/components/ for shared parts like the header)
+tests/        specs; import `test` and `expect` from fixtures/test, not @playwright/test
 .github/      nightly + manual CI workflow, Dependabot
 ```
 

@@ -1,0 +1,46 @@
+import { type Page } from '@playwright/test';
+
+/**
+ * Finds products by reading the live pages (test plan 7.2). Never calls the
+ * store's JSON endpoints (/products.json, /products/*.js, /cart/*.js): they
+ * are rate-limited for automated clients.
+ */
+
+export interface CatalogProduct {
+  handle: string;
+  title: string;
+  path: string;
+}
+
+export class Catalog {
+  constructor(private readonly page: Page) {}
+
+  /** Product paths on a collection's first page, in display order. */
+  async productPaths(collection: string): Promise<string[]> {
+    await this.page.goto(`/collections/${collection}`);
+    const links = this.page.locator('#product-grid > li a[id^="CardLink-"]');
+    await links.first().waitFor();
+    const hrefs = await links.evaluateAll((els) => els.map((el) => el.getAttribute('href') ?? ''));
+    return [...new Set(hrefs.filter(Boolean).map((href) => new URL(href, 'https://x').pathname))];
+  }
+
+  /**
+   * The first product card in the collection whose product page has an enabled
+   * Add to cart button. Leaves the page on that product. Deterministic, so a
+   * failure replays the same way.
+   */
+  async inStockProduct(collection: string, maxCandidates = 5): Promise<CatalogProduct> {
+    const paths = (await this.productPaths(collection)).slice(0, maxCandidates);
+    for (const path of paths) {
+      await this.page.goto(path);
+      const addToCart = this.page.getByRole('main').getByRole('button', { name: 'Add to cart' });
+      if (await addToCart.isEnabled().catch(() => false)) {
+        const title = (await this.page.getByRole('heading', { level: 1 }).innerText()).trim();
+        return { handle: path.split('/').pop()!, title, path };
+      }
+    }
+    throw new Error(
+      `No in-stock product among the first ${paths.length} cards of /collections/${collection}: ${paths.join(', ')}`,
+    );
+  }
+}
